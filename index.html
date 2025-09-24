@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<title>Memory – farger + tid + quiz</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; margin: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card { width: 300px; min-height: 110px; border: 2px solid #888; border-radius: 8px; padding: 8px; cursor: pointer; background:#fff; }
+  .card.matched { cursor: default; }
+  .label { font-size: 12px; color: #555; margin-bottom: 6px; }
+  .text { font-size: 16px; line-height: 1.4; white-space: normal; word-break: normal; overflow-wrap: normal; }
+  .controls { margin-bottom: 10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .pill { padding:6px 10px; border:1px solid #c7c7c7; border-radius:999px; background:#f7f7f7; }
+  button, input[type="number"]{ padding:8px 10px; border:1px solid #c7c7c7; border-radius:8px; background:#fff; cursor:pointer; }
+  /* Quiz */
+  .quiz { margin-top: 18px; padding: 12px; border:1px solid #ddd; border-radius:10px; background:#fafafa; display:none; }
+  .quiz h2 { margin: 6px 0 8px 0; }
+  .question { margin: 10px 0; padding:10px; background:#fff; border:1px solid #e5e5e5; border-radius:8px; }
+  .q-title { font-weight:600; margin-bottom:8px; }
+  .answers { display:grid; gap:8px; }
+  .answers button { text-align:left; }
+  .answer.correct { background:#dcfce7; border-color:#16a34a; }
+  .answer.wrong { background:#fee2e2; border-color:#dc2626; }
+  .quiz-top { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+  <h1>Memory – farger + tid + quiz</h1>
+  <div class="controls">
+    <span>Antall par: <input id="pairCount" type="number" min="6" max="35" value="10" style="width:64px;"></span>
+    <button id="newGame">Ny runde</button>
+    <span class="pill" id="time">Tid: 00:00</span>
+    <span class="pill" id="best">Beste: –</span>
+  </div>
+  <div id="board" class="row"></div>
+
+  <section id="quiz" class="quiz">
+    <div class="quiz-top">
+      <h2>Quiz – kan du begrepene?</h2>
+      <span class="pill" id="quizProgress">0/0</span>
+      <span class="pill" id="quizScore">Poeng: 0</span>
+      <button id="restartQuiz">Ny quiz</button>
+    </div>
+    <div id="quizArea"></div>
+  </section>
+
+<script>
+const RAW = [["Perspektiv", "Måten du ser en sak på."], ["Ideologi", "En plan eller oppskrift for hvordan samfunnet bør være."], ["Verdier", "Det vi mener er viktig, for eksempel frihet eller rettferdighet."], ["Ideal / idealsamfunn", "Et drømmesamfunn slik vi ønsker at det skal være."], ["Politikk", "Arbeid for å bestemme og endre hvordan samfunnet skal være."], ["Makt", "Å kunne bestemme eller ha kontroll."], ["Frihet", "Å kunne velge selv innenfor regler."], ["Rettferdighet", "At alle får en rimelig behandling eller mulighet."], ["Demokrati", "Folkestyre – at vi velger hvem som bestemmer."], ["Kapitalisme", "Et system der folk kan eie bedrifter og tjene penger."], ["Marked", "Sted der varer og tjenester kjøpes og selges."], ["Frihandel", "Handel uten mye regler fra staten."], ["Skatt", "Penger vi betaler til staten."], ["Velferdsstat", "Staten gir tjenester som skole og sykehus til alle."], ["Økonomisk ulikhet", "Når noen har mye, og andre har lite."], ["Fordeling", "Hvordan penger og goder deles i samfunnet."], ["Liberalisme", "Mest mulig frihet for enkeltpersoner, liten stat."], ["Konservatisme", "Ta vare på tradisjoner, endre litt og litt."], ["Sosialisme", "Vil ha mindre forskjeller, mer fellesskap."], ["Kommunisme", "Alle eier alt sammen, ingen privat eiendom."], ["Sosialdemokrati", "Mindre forskjeller, men gjennom demokratiske valg."], ["Opplysningstid", "1600–1700-tallet, nye ideer om frihet og kunnskap."], ["Revolusjon", "Stor og rask forandring i samfunnet."], ["Industriarbeider", "En som jobber på fabrikk."], ["Klassekamp", "Kamp mellom rike og fattige grupper i samfunnet."], ["Nasjonalisme", "Sterk kjærlighet til landet sitt."], ["Patriotisme", "Stolthet over landet sitt."], ["Rasisme", "Å hate eller behandle folk dårlig på grunn av hudfarge."], ["Antisemittisme", "Hat mot jøder fordi de er jøder."], ["Ekstremisme", "Ytterliggående meninger, ofte mot demokrati."], ["Fascisme", "Sterk nasjonalisme, vold og sterk stat."], ["Nazisme", "Ekstrem fascisme fra Tyskland, med rasisme og hat mot jøder."], ["Kompromiss", "Alle gir litt for å bli enige."], ["Politiske partier", "Grupper som vil styre etter sine ideer."], ["Storting / kommunestyre", "Steder der politikere bestemmer lover og regler."]];
+const COLORS = ["#FFB3BA","#BAE1FF","#BAFFC9","#FFFFBA","#FFDFBA","#E0BBE4","#FF9AA2","#B5EAD7","#C7CEEA","#FFDAC1",
+                "#E2F0CB","#F1F0FF","#FDE2E4","#B5EAD7","#C7CEEA","#FFB7B2","#FF9AA2","#D4A5A5","#C9C9FF","#B5EAD7"];
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a;}
+function pad(n){return n.toString().padStart(2,'0');}
+function fmt(sec){const m=Math.floor(sec/60), s=sec%60; return pad(m)+":"+pad(s);}
+
+const state = {
+  deck:[], first:null, second:null, lock:false, colors:new Map(),
+  timer:null, seconds:0, matchedCount:0, started:false,
+  quizQ:[], quizIdx:0, quizScore:0
+};
+const board = document.getElementById('board');
+const timeEl = document.getElementById('time');
+const bestEl = document.getElementById('best');
+const pairInput = document.getElementById('pairCount');
+const quizEl = document.getElementById('quiz');
+const quizArea = document.getElementById('quizArea');
+const quizProgress = document.getElementById('quizProgress');
+const quizScoreEl = document.getElementById('quizScore');
+
+function bestKey(){ return "memory_best_"+pairInput.value; }
+function loadBest(){ const v = localStorage.getItem(bestKey()); bestEl.textContent = "Beste: " + (v? fmt(parseInt(v,10)) : "–"); }
+function saveBest(sec){ const v = localStorage.getItem(bestKey()); if(!v || sec < parseInt(v,10)) localStorage.setItem(bestKey(), String(sec)); loadBest(); }
+
+function startTimer(){
+  if(state.timer) clearInterval(state.timer);
+  state.seconds = 0;
+  timeEl.textContent = "Tid: 00:00";
+  state.timer = setInterval(()=>{
+    state.seconds += 1;
+    timeEl.textContent = "Tid: " + fmt(state.seconds);
+  }, 1000);
+}
+function stopTimer(){
+  if(state.timer){ clearInterval(state.timer); state.timer=null; }
+}
+
+function makeDeck(n){
+  const src = RAW.slice();
+  shuffle(src);
+  const chosen = src.slice(0,n).map((p,i)=>({id:i, term:p[0], def:p[1]}));
+  state.colors.clear(); chosen.forEach((p,i)=> state.colors.set(p.id, COLORS[i % COLORS.length]));
+  const deck = [];
+  chosen.forEach(p=>{ deck.push({kind:'term',pairId:p.id,text:p.term}); deck.push({kind:'def',pairId:p.id,text:p.def}); });
+  return shuffle(deck);
+}
+
+function cardEl(idx){
+  const d = document.createElement('div');
+  d.className = 'card';
+  d.setAttribute('data-idx', idx);
+  const label = document.createElement('div'); label.className='label';
+  const text = document.createElement('div'); text.className='text';
+  d.appendChild(label); d.appendChild(text);
+  d.addEventListener('click', ()=> onFlip(d, idx));
+  return d;
+}
+
+function draw(){
+  board.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  for(let i=0;i<state.deck.length;i++){ frag.appendChild(cardEl(i)); }
+  board.appendChild(frag);
+}
+
+function reveal(el, card){
+  el.querySelector('.label').textContent = (card.kind==='term'?'Begrep':'Forklaring');
+  el.querySelector('.text').textContent = card.text;
+}
+
+function hide(el){
+  el.querySelector('.label').textContent = '';
+  el.querySelector('.text').textContent = '';
+}
+
+function lockCards(a,b,pairId){
+  const color = state.colors.get(pairId) || '#e6f7ff';
+  [a,b].forEach(el=>{
+    el.classList.add('matched');
+    el.style.background = color;
+    el.style.borderColor = '#666';
+    el.setAttribute('aria-disabled','true');
+  });
+  state.matchedCount += 2;
+  if(state.matchedCount === state.deck.length){
+    stopTimer();
+    saveBest(state.seconds);
+    // Vis quiz-knapp
+    startQuizFromDeck();
+  }
+}
+
+function onFlip(el, idx){
+  if(el.classList.contains('matched') || state.lock) return;
+  if(!state.started){ state.started = true; startTimer(); }
+  const card = state.deck[idx];
+  if(!state.first){ state.first = {el, idx}; reveal(el, card); return; }
+  if(state.first.idx === idx) return;
+  state.second = {el, idx}; reveal(el, card); state.lock = true;
+  const A = state.deck[state.first.idx], B = state.deck[state.second.idx];
+  const ok = A.pairId===B.pairId && A.kind!==B.kind;
+  if(ok){ lockCards(state.first.el, state.second.el, A.pairId); state.first=state.second=null; state.lock=false; }
+  else { setTimeout(()=>{ hide(state.first.el); hide(state.second.el); state.first=state.second=null; state.lock=false; }, 650); }
+}
+
+function reset(){
+  const n = Math.max(6, Math.min(parseInt(pairInput.value,10)||10, RAW.length));
+  state.deck = makeDeck(n);
+  state.first = state.second = null; state.lock=false; state.started=false; state.matchedCount=0;
+  stopTimer(); state.seconds=0; timeEl.textContent = "Tid: 00:00";
+  loadBest();
+  draw();
+  // skjul quiz
+  quizEl.style.display = 'none';
+}
+
+document.getElementById('newGame').addEventListener('click', reset);
+pairInput.addEventListener('change', reset);
+reset();
+
+/* -------------------- QUIZ -------------------- */
+function createMCQs(fromPairs, count=8){
+  const src = fromPairs.slice(); // array of {term, def}
+  const n = Math.min(count, src.length);
+  shuffle(src);
+  const quiz = [];
+  for(let i=0;i<n;i++){ // build question for each picked term
+    const term = src[i].term;
+    const correct = src[i].def;
+    // pick 3 distractors
+    const others = src.filter(x=>x.term!==term).map(x=>x.def);
+    shuffle(others);
+    const options = [correct, ...others.slice(0,3)];
+    shuffle(options);
+    quiz.push({ term, correct, options });
+  }
+  return quiz;
+}
+
+function startQuizFromDeck(){
+  // build pair list from current deck (only once)
+  const seen = new Map();
+  state.deck.forEach(c=>{ if(!seen.has(c.pairId)) seen.set(c.pairId, {term:null, def:null});
+    const obj = seen.get(c.pairId);
+    if(c.kind==='term') obj.term = c.text; else obj.def = c.text;
+  });
+  const pairList = Array.from(seen.values()).filter(x=>x.term && x.def);
+  state.quizQ = createMCQs(pairList, Math.min(8, pairList.length));
+  state.quizIdx = 0; state.quizScore = 0;
+  quizScoreEl.textContent = "Poeng: 0";
+  quizProgress.textContent = `0/${state.quizQ.length}`;
+  quizEl.style.display = 'block';
+  renderQuestion();
+}
+
+function renderQuestion(){
+  quizArea.innerHTML = '';
+  if(state.quizIdx >= state.quizQ.length){
+    const done = document.createElement('div');
+    done.className = 'question';
+    done.innerHTML = `<div class="q-title"><strong>Ferdig!</strong> Du fikk ${state.quizScore} av ${state.quizQ.length} riktige.</div>
+                      <p>Trykk "Ny quiz" for en ny runde, eller "Ny runde" for å spille igjen.</p>`;
+    quizArea.appendChild(done);
+    return;
+  }
+  const q = state.quizQ[state.quizIdx];
+  const box = document.createElement('div'); box.className = 'question';
+  const title = document.createElement('div'); title.className = 'q-title';
+  title.textContent = `Hva betyr: "${q.term}"?`;
+  const answers = document.createElement('div'); answers.className = 'answers';
+
+  q.options.forEach(opt=>{
+    const btn = document.createElement('button');
+    btn.className = 'answer';
+    btn.textContent = opt;
+    btn.addEventListener('click', ()=> onAnswer(btn, opt===q.correct));
+    answers.appendChild(btn);
+  });
+
+  box.appendChild(title); box.appendChild(answers);
+  quizArea.appendChild(box);
+  quizProgress.textContent = `${state.quizIdx}/${state.quizQ.length}`;
+}
+
+function onAnswer(btn, ok){
+  const buttons = Array.from(quizArea.querySelectorAll('.answer'));
+  buttons.forEach(b=> b.disabled = true);
+  if(ok){ btn.classList.add('correct'); state.quizScore++; quizScoreEl.textContent = "Poeng: " + state.quizScore; }
+  else { btn.classList.add('wrong'); }
+  // show correct
+  buttons.forEach(b=>{ if(b.textContent === state.quizQ[state.quizIdx].correct) b.classList.add('correct'); });
+  state.quizIdx++;
+  quizProgress.textContent = `${state.quizIdx}/${state.quizQ.length}`;
+  setTimeout(renderQuestion, 700);
+}
+
+document.getElementById('restartQuiz').addEventListener('click', ()=>{
+  // restart quiz from the current deck again
+  startQuizFromDeck();
+});
+</script>
+</body>
+</html>
